@@ -1,4 +1,4 @@
-# dynctl — Dynast.io Ecosystem CLI Auto-Installer (v0.2.0)
+# dynctl — Dynast.io Ecosystem CLI Auto-Installer (v0.3.0)
 
 Модульный CLI-автоустановщик и менеджер VPS-узлов для экосистемы серверов **Dynast.io**.
 Максимально прост и для ручного использования (интерактивное меню по `dynctl`), и для подключения к отдельному **GUI-центру управления по SSH** (единый `--json` контракт на всех командах, карточка подключения `dynctl node-card`, управление SSH-ключами).

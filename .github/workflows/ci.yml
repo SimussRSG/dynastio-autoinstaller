@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Bash syntax check (bash -n)
+        run: |
+          bash -n bin/dynctl
+          bash -n install.sh
+          for f in lib/*.sh modules/*.sh; do
+            bash -n "$f"
+          done
+
+      - name: ShellCheck
+        continue-on-error: true
+        run: |
+          shellcheck -x bin/dynctl install.sh lib/*.sh modules/*.sh
+
+      - name: Run lint
+        run: npm run lint
+
+      - name: Run test suite
+        run: npm test

@@ -2,27 +2,209 @@
 # Module: plugin-slots — declarative registry & lifecycle hooks for ecosystem modules
 
 cmd_module_list() {
-  python3 - "${DYNCTL_HOME}/modules/registry.json" "${JSON_MODE}" <<'PY'
+  local py
+  py="$(_dynctl_python)" || die "python3 is required to list modules."
+  "${py}" - "${DYNCTL_HOME}/modules/registry.json" "${MODULES_STATE_DIR}" "${JSON_MODE}" <<'PY'
 import json, pathlib, sys
+
 reg = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-json_mode = sys.argv[2] == "1"
+state_dir = pathlib.Path(sys.argv[2])
+json_mode = sys.argv[3] == "1"
 out = []
 for m in reg.get("modules", []):
-    installed = pathlib.Path(f"/var/lib/stacks/modules/{m['id']}.installed").is_file()
+    installed = (state_dir / f"{m['id']}.installed").is_file()
     out.append({
         "id": m["id"],
         "name": m["name"],
-        "description": m["description"],
+        "edition": m.get("edition", "free"),
+        "version": m.get("version", "0.3.0"),
         "repo": m.get("repo", ""),
-        "status": "installed" if installed else m.get("status", "planned"),
+        "description": m["description"],
+        "dependencies": m.get("dependencies", []),
+        "installed": installed,
+        "status": "installed" if installed else m.get("status", "available"),
     })
 if json_mode:
-    print(json.dumps({"modules": out}, ensure_ascii=False, indent=2))
+    print(json.dumps({"ok": True, "modules": out}, ensure_ascii=False, indent=2))
 else:
-    print(f"{'ID':14s} {'STATUS':10s} {'NAME':26s} DESCRIPTION")
+    print(f"{'ID':18s} {'EDITION':8s} {'STATUS':10s} {'VERSION':8s} {'NAME':28s} DESCRIPTION")
     for m in out:
-        print(f"{m['id']:14s} {m['status']:10s} {m['name']:26s} {m['description']}")
+        print(f"{m['id']:18s} {m['edition']:8s} {m['status']:10s} {m['version']:8s} {m['name']:28s} {m['description']}")
 PY
+}
+
+cmd_module_status_generic() {
+  local mod_id="$1"
+  local repo="$2"
+  local edition="${3:-free}"
+  local state_file="${MODULES_STATE_DIR}/${mod_id}.installed"
+  local target_dir="${STACKS_ROOT}/${mod_id}"
+  local installed="false"
+  local status="available"
+  local commit=""
+
+  if [ -f "${state_file}" ]; then
+    installed="true"
+    status="installed"
+  fi
+  if [ -d "${target_dir}/.git" ]; then
+    commit="$(git -C "${target_dir}" rev-parse --short HEAD 2>/dev/null || true)"
+  fi
+
+  if [ "${JSON_MODE}" = "1" ]; then
+    local py
+    py="$(_dynctl_python)" || die "python3 is required for JSON output."
+    "${py}" - "${mod_id}" "${edition}" "${repo}" "${installed}" "${status}" "${target_dir}" "${commit}" <<'PY'
+import json, sys
+print(json.dumps({
+    "ok": True,
+    "module": sys.argv[1],
+    "edition": sys.argv[2],
+    "repo": sys.argv[3],
+    "installed": sys.argv[4] == "true",
+    "status": sys.argv[5],
+    "path": sys.argv[6],
+    "commit": sys.argv[7] or None,
+}, ensure_ascii=False, indent=2))
+PY
+  else
+    log_info "Module '${mod_id}' [${edition}] — status: ${status}, repo: ${repo}, path: ${target_dir}${commit:+, commit: ${commit}}"
+  fi
+}
+
+cmd_module_install_generic() {
+  local mod_id="$1"
+  local repo="$2"
+  local edition="${3:-free}"
+  local feature="${4:-${mod_id}}"
+
+  require_root
+
+  if [ "${edition}" = "premium" ]; then
+    verify_pro_license "${feature}"
+  fi
+
+  command -v git >/dev/null 2>&1 || die "git is required to install module '${mod_id}'."
+
+  local target_dir="${STACKS_ROOT}/${mod_id}"
+  local state_file="${MODULES_STATE_DIR}/${mod_id}.installed"
+  local repo_url
+  if [[ "${repo}" == http://* ]] || [[ "${repo}" == https://* ]] || [[ "${repo}" == file://* ]] || [[ "${repo}" == /* ]]; then
+    repo_url="${repo}"
+  else
+    repo_url="${DYNCTL_GIT_BASE_URL:-https://github.com}/${repo}.git"
+  fi
+
+  local is_fresh=0
+  [ ! -d "${target_dir}" ] && is_fresh=1
+
+  _rollback_module_install() {
+    local reason="$1"
+    log_warn "Rolling back failed installation of '${mod_id}'..."
+    if [ "${is_fresh}" = "1" ] && [ -d "${target_dir}" ]; then
+      rm -rf "${target_dir}"
+    fi
+    rm -f "${state_file}"
+    die "Failed to install module '${mod_id}': ${reason} (rolled back)"
+  }
+
+  mkdir -p "${STACKS_ROOT}" "${MODULES_STATE_DIR}" || _rollback_module_install "could not create directories"
+
+  if [ -d "${target_dir}/.git" ]; then
+    log_info "Updating module '${mod_id}' in ${target_dir}..."
+    if [ "${JSON_MODE}" = "1" ]; then
+      git -C "${target_dir}" pull --ff-only >/dev/null 2>&1 || _rollback_module_install "git pull failed"
+    else
+      git -C "${target_dir}" pull --ff-only || _rollback_module_install "git pull failed"
+    fi
+  else
+    log_info "Cloning ${repo_url} -> ${target_dir}..."
+    if [ "${JSON_MODE}" = "1" ]; then
+      git clone --depth 1 "${repo_url}" "${target_dir}" >/dev/null 2>&1 || _rollback_module_install "git clone failed"
+    else
+      git clone --depth 1 "${repo_url}" "${target_dir}" || _rollback_module_install "git clone failed"
+    fi
+  fi
+
+  if [ -f "${target_dir}/install.sh" ]; then
+    log_info "Running ${target_dir}/install.sh..."
+    if [ "${JSON_MODE}" = "1" ]; then
+      bash "${target_dir}/install.sh" >/dev/null 2>&1 || _rollback_module_install "install.sh exited with non-zero status"
+    else
+      bash "${target_dir}/install.sh" || _rollback_module_install "install.sh exited with non-zero status"
+    fi
+  elif [ -f "${target_dir}/package.json" ]; then
+    command -v npm >/dev/null 2>&1 || _rollback_module_install "npm is required to install Node.js dependencies"
+    log_info "Installing Node.js dependencies in ${target_dir}..."
+    if [ -f "${target_dir}/package-lock.json" ]; then
+      if [ "${JSON_MODE}" = "1" ]; then
+        (cd "${target_dir}" && npm ci --omit=dev) >/dev/null 2>&1 || _rollback_module_install "npm ci --omit=dev failed"
+      else
+        (cd "${target_dir}" && npm ci --omit=dev) || _rollback_module_install "npm ci --omit=dev failed"
+      fi
+    else
+      if [ "${JSON_MODE}" = "1" ]; then
+        (cd "${target_dir}" && npm install --omit=dev) >/dev/null 2>&1 || _rollback_module_install "npm install --omit=dev failed"
+      else
+        (cd "${target_dir}" && npm install --omit=dev) || _rollback_module_install "npm install --omit=dev failed"
+      fi
+    fi
+  fi
+
+  local commit=""
+  commit="$(git -C "${target_dir}" rev-parse --short HEAD 2>/dev/null || true)"
+  printf 'installed_at=%s\nrepo=%s\nedition=%s\ncommit=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${repo}" "${edition}" "${commit}" > "${state_file}" || _rollback_module_install "failed to write state file"
+
+  if [ "${JSON_MODE}" = "1" ]; then
+    local py
+    py="$(_dynctl_python)" || die "python3 is required for JSON output."
+    "${py}" - "${mod_id}" "${edition}" "${repo}" "${target_dir}" "${commit}" <<'PY'
+import json, sys
+print(json.dumps({
+    "ok": True,
+    "action": "install",
+    "module": sys.argv[1],
+    "edition": sys.argv[2],
+    "repo": sys.argv[3],
+    "path": sys.argv[4],
+    "commit": sys.argv[5] or None,
+}, ensure_ascii=False))
+PY
+  else
+    log_ok "Module '${mod_id}' installed at ${target_dir}"
+  fi
+}
+
+cmd_module_update_generic() {
+  local mod_id="$1"
+  local repo="$2"
+  local edition="${3:-free}"
+  local feature="${4:-${mod_id}}"
+  local target_dir="${STACKS_ROOT}/${mod_id}"
+
+  require_root
+  if [ "${edition}" = "premium" ]; then
+    verify_pro_license "${feature}"
+  fi
+  [ -d "${target_dir}/.git" ] || die "Module '${mod_id}' is not installed in ${target_dir}. Run: dynctl module install ${mod_id}"
+
+  cmd_module_install_generic "${mod_id}" "${repo}" "${edition}" "${feature}"
+}
+
+cmd_module_remove_generic() {
+  local mod_id="$1"
+  local target_dir="${STACKS_ROOT}/${mod_id}"
+  local state_file="${MODULES_STATE_DIR}/${mod_id}.installed"
+
+  require_root
+  rm -rf "${target_dir}"
+  rm -f "${state_file}"
+
+  if [ "${JSON_MODE}" = "1" ]; then
+    printf '{"ok":true,"action":"remove","module":"%s"}\n' "${mod_id}"
+  else
+    log_ok "Module '${mod_id}' removed."
+  fi
 }
 
 cmd_module_action() {

@@ -4,37 +4,92 @@
     {
       "id": "backup",
       "name": "SQLite & Config Backup",
-      "description": "Safe hot backup of /root/dyn_private (data.sqlite + settings) with retention",
+      "edition": "free",
+      "version": "0.3.0",
       "repo": "SimussRSG/dynastio-autoinstaller",
+      "description": "Safe hot backup of /root/dyn_private (data.sqlite + settings) with retention",
+      "dependencies": [],
       "status": "available"
     },
     {
-      "id": "proxy",
-      "name": "Dynast Badge/WS Proxy",
-      "description": "Rust WebSocket proxy (badges, roles, anti-crash) on 127.0.0.1:8090",
-      "repo": "SimussRSG/dynastio-badge-proxy",
-      "status": "planned"
+      "id": "license-api",
+      "name": "License & Registry API",
+      "edition": "free",
+      "version": "0.3.0",
+      "repo": "SimussRSG/dynastio-license-api",
+      "description": "Self-hosted license verification, activation, audit log and module registry API on port 3100",
+      "dependencies": [],
+      "status": "available"
     },
     {
-      "id": "discord-bot",
-      "name": "Discord Admin & Status Bot",
-      "description": "Discord slash commands (/role, /badge), live status embed, audit logs & global chat",
-      "repo": "SimussRSG/dynastio-discord-bot",
-      "status": "planned"
+      "id": "mods-free",
+      "name": "Server Mods Pack (Free)",
+      "edition": "free",
+      "version": "0.3.0",
+      "repo": "SimussRSG/dynastio-mods-free",
+      "description": "Curated free Rhai server mods and catalog synced from GitHub",
+      "dependencies": [],
+      "status": "available"
+    },
+    {
+      "id": "mods-pro",
+      "name": "Server Mods Pack (Pro)",
+      "edition": "premium",
+      "version": "0.3.0",
+      "repo": "SimussRSG/dynastio-mods-pro",
+      "description": "Premium Rhai server mods (economy, events, anti-grief, custom bosses) with license verification",
+      "dependencies": ["mods-free"],
+      "status": "available"
     },
     {
       "id": "player-stats",
-      "name": "Player Stats & Webhook",
-      "description": "Online player collector, announcement monitor and Discord status webhook",
+      "name": "Player Stats & Leaderboard",
+      "edition": "free",
+      "version": "0.3.0",
       "repo": "SimussRSG/dynastio-player-stats",
-      "status": "planned"
+      "description": "Online player collector, announcement monitor, leaderboard API and webhooks on port 3101",
+      "dependencies": [],
+      "status": "available"
     },
     {
-      "id": "mods",
-      "name": "Server Mods & Packs Sync",
-      "description": "Manage Rhai mods and resource-packs synced from GitHub",
-      "repo": "SimussRSG/dynastio-mods",
-      "status": "planned"
+      "id": "automation",
+      "name": "Macros & Server Automation",
+      "edition": "free",
+      "version": "0.3.0",
+      "repo": "SimussRSG/dynastio-automation",
+      "description": "Scheduled macros, dynamic server_state templates and player-join triggers on port 3102",
+      "dependencies": [],
+      "status": "available"
+    },
+    {
+      "id": "badge-proxy",
+      "name": "Dynast Badge/WS Proxy",
+      "edition": "premium",
+      "version": "0.3.0",
+      "repo": "SimussRSG/dynastio-badge-proxy",
+      "description": "WebSocket badge and role proxy (badges, roles, anti-crash) on 127.0.0.1:8090",
+      "dependencies": [],
+      "status": "available"
+    },
+    {
+      "id": "discord-bot-free",
+      "name": "Discord Status Bot (Free)",
+      "edition": "free",
+      "version": "0.3.0",
+      "repo": "SimussRSG/dynastio-discord-bot-free",
+      "description": "Discord live server status embeds, basic slash commands and player alerts",
+      "dependencies": [],
+      "status": "available"
+    },
+    {
+      "id": "discord-bot-pro",
+      "name": "Discord Admin Bot (Pro)",
+      "edition": "premium",
+      "version": "0.3.0",
+      "repo": "SimussRSG/dynastio-discord-bot-pro",
+      "description": "Full Discord admin bot with /role, /badge, global chat bridge, audit logs and multi-node control",
+      "dependencies": ["discord-bot-free"],
+      "status": "available"
     }
   ]
 }

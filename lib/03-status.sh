@@ -2,13 +2,16 @@
 # Module: status & verify — human and machine-readable (--json) diagnostics for GUI/CLI
 
 cmd_status() {
-  python3 - "${DYNCTL_HOME}" "${JSON_MODE}" "${DYNCTL_VERSION}" "${DYNCTL_API_VERSION}" <<'PY'
+  local py
+  py="$(_dynctl_python)" || die "python3 is required for status."
+  "${py}" - "${DYNCTL_HOME}" "${JSON_MODE}" "${DYNCTL_VERSION}" "${DYNCTL_API_VERSION}" "${MODULES_STATE_DIR}" <<'PY'
 import json, os, pathlib, shutil, socket, subprocess, sys, urllib.error, urllib.request
 
 home = pathlib.Path(sys.argv[1])
 json_mode = sys.argv[2] == "1"
 dynctl_version = sys.argv[3]
 api_version = int(sys.argv[4])
+state_dir = pathlib.Path(sys.argv[5])
 
 def run(cmd):
     try:
@@ -110,11 +113,12 @@ if reg_path.is_file():
     try:
         reg = json.loads(reg_path.read_text(encoding="utf-8"))
         for m in reg.get("modules", []):
-            state_file = pathlib.Path(f"/var/lib/stacks/modules/{m['id']}.installed")
+            state_file = state_dir / f"{m['id']}.installed"
             modules.append({
                 "id": m["id"],
                 "name": m["name"],
-                "status": "installed" if state_file.is_file() else m.get("status", "planned"),
+                "edition": m.get("edition", "free"),
+                "status": "installed" if state_file.is_file() else m.get("status", "available"),
                 "repo": m.get("repo", ""),
             })
     except Exception:

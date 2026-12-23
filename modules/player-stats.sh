@@ -1,28 +1,22 @@
 #!/usr/bin/env bash
-# Module slot: player-stats (Online Collector & Discord Status Webhook)
+# Module: player-stats — Online Player Collector, Leaderboard API & Webhooks (port 3101)
 
-STATE_FILE="${MODULES_STATE_DIR}/player-stats.installed"
+MODULE_ID="player-stats"
+MODULE_REPO="SimussRSG/dynastio-player-stats"
+MODULE_EDITION="free"
 
 module_status() {
-  local installed="false"
-  [ -f "${STATE_FILE}" ] && installed="true"
-  if [ "${JSON_MODE}" = "1" ]; then
-    printf '{"module":"player-stats","installed":%s,"status":"planned","repo":"SimussRSG/dynastio-player-stats"}\n' "${installed}"
-  else
-    log_info "Module 'player-stats' — status: planned (repo: SimussRSG/dynastio-player-stats)"
-  fi
+  cmd_module_status_generic "${MODULE_ID}" "${MODULE_REPO}" "${MODULE_EDITION}"
 }
 
 module_install() {
-  die "Module 'player-stats' is a reserved plugin slot. Create repo SimussRSG/dynastio-player-stats and wire install here."
+  cmd_module_install_generic "${MODULE_ID}" "${MODULE_REPO}" "${MODULE_EDITION}"
 }
 
 module_update() {
-  die "Module 'player-stats' is not installed yet."
+  cmd_module_update_generic "${MODULE_ID}" "${MODULE_REPO}" "${MODULE_EDITION}"
 }
 
 module_remove() {
-  require_root
-  rm -f "${STATE_FILE}"
-  log_ok "Module 'player-stats' state removed."
+  cmd_module_remove_generic "${MODULE_ID}"
 }

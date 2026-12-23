@@ -1,22 +1,29 @@
 #!/usr/bin/env bash
 # Module: backup — Safe SQLite hot backup + settings archive for Dynast.io
 
-BACKUP_DIR="/var/backups/dynastio"
+BACKUP_DIR="${BACKUP_DIR:-/var/backups/dynastio}"
 STATE_FILE="${MODULES_STATE_DIR}/backup.installed"
 
 module_status() {
   local count=0
   local latest=""
+  local installed="false"
+  [ -f "${STATE_FILE}" ] && installed="true"
   if [ -d "${BACKUP_DIR}" ]; then
     count="$(find "${BACKUP_DIR}" -maxdepth 1 -name 'dynastio-*.tar.gz' 2>/dev/null | wc -l | tr -d ' ')"
-    latest="$(find "${BACKUP_DIR}" -maxdepth 1 -name 'dynastio-*.tar.gz' -printf '%T@ %p\n' 2>/dev/null | sort -nr | head -n1 | awk '{print $2}')"
+    latest="$(find "${BACKUP_DIR}" -maxdepth 1 -name 'dynastio-*.tar.gz' -printf '%T@ %p\n' 2>/dev/null | sort -nr | head -n1 | awk '{print $2}' || true)"
   fi
   if [ "${JSON_MODE}" = "1" ]; then
-    python3 - "${count}" "${latest}" "${BACKUP_DIR}" <<'PY'
+    local py
+    py="$(_dynctl_python)" || die "python3 is required for JSON output."
+    "${py}" - "${count}" "${latest}" "${BACKUP_DIR}" "${installed}" <<'PY'
 import json, sys
 print(json.dumps({
+    "ok": True,
     "module": "backup",
-    "status": "available",
+    "edition": "free",
+    "installed": sys.argv[4] == "true",
+    "status": "installed" if sys.argv[4] == "true" else "available",
     "backup_dir": sys.argv[3],
     "backup_count": int(sys.argv[1]),
     "latest": sys.argv[2] or None,
@@ -48,11 +55,12 @@ module_install() {
   rm -rf "${tmp_dir}"
 
   # Keep last 14 backups
+  # shellcheck disable=SC2012
   ls -1t "${BACKUP_DIR}"/dynastio-*.tar.gz 2>/dev/null | tail -n +15 | xargs -r rm -f
   date -Iseconds > "${STATE_FILE}"
 
   if [ "${JSON_MODE}" = "1" ]; then
-    printf '{"ok":true,"module":"backup","archive":"%s"}\n' "${archive}"
+    printf '{"ok":true,"action":"install","module":"backup","archive":"%s"}\n' "${archive}"
   else
     log_ok "Backup saved: ${archive}"
   fi
@@ -65,5 +73,9 @@ module_update() {
 module_remove() {
   require_root
   rm -f "${STATE_FILE}"
-  log_ok "Backup module state cleared (archives in ${BACKUP_DIR} preserved)"
+  if [ "${JSON_MODE}" = "1" ]; then
+    printf '{"ok":true,"action":"remove","module":"backup"}\n'
+  else
+    log_ok "Backup module state cleared (archives in ${BACKUP_DIR} preserved)"
+  fi
 }

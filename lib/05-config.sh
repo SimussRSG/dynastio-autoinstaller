@@ -2,7 +2,9 @@
 # Module: config, node-card, ssh-key & capabilities — frictionless GUI-over-SSH integration
 
 cmd_capabilities() {
-  python3 - "${DYNCTL_VERSION}" "${DYNCTL_API_VERSION}" "${DYNCTL_HOME}" "${JSON_MODE}" <<'PY'
+  local py
+  py="$(_dynctl_python)" || die "python3 is required for capabilities."
+  "${py}" - "${DYNCTL_VERSION}" "${DYNCTL_API_VERSION}" "${DYNCTL_HOME}" "${JSON_MODE}" <<'PY'
 import json, pathlib, sys
 
 ver, api_ver, home, json_mode = sys.argv[1], int(sys.argv[2]), pathlib.Path(sys.argv[3]), sys.argv[4] == "1"

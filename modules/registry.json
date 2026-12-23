@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "modules": [
+    {
+      "id": "backup",
+      "name": "SQLite & Config Backup",
+      "description": "Safe hot backup of /root/dyn_private (data.sqlite + settings) with retention",
+      "repo": "SimussRSG/dynastio-autoinstaller",
+      "status": "available"
+    },
+    {
+      "id": "proxy",
+      "name": "Dynast Badge/WS Proxy",
+      "description": "Rust WebSocket proxy (badges, roles, anti-crash) on 127.0.0.1:8090",
+      "repo": "SimussRSG/dynastio-badge-proxy",
+      "status": "planned"
+    },
+    {
+      "id": "discord-bot",
+      "name": "Discord Admin & Status Bot",
+      "description": "Discord slash commands (/role, /badge), live status embed, audit logs & global chat",
+      "repo": "SimussRSG/dynastio-discord-bot",
+      "status": "planned"
+    },
+    {
+      "id": "player-stats",
+      "name": "Player Stats & Webhook",
+      "description": "Online player collector, announcement monitor and Discord status webhook",
+      "repo": "SimussRSG/dynastio-player-stats",
+      "status": "planned"
+    },
+    {
+      "id": "mods",
+      "name": "Server Mods & Packs Sync",
+      "description": "Manage Rhai mods and resource-packs synced from GitHub",
+      "repo": "SimussRSG/dynastio-mods",
+      "status": "planned"
+    }
+  ]
+}

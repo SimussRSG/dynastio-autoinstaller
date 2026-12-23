@@ -1,0 +1,6 @@
+*.sh text eol=lf
+bin/dynctl text eol=lf
+*.tmpl text eol=lf
+*.json text eol=lf
+*.env.example text eol=lf
+*.md text eol=lf

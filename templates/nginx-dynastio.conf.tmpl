@@ -1,0 +1,117 @@
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+upstream dynastio_backend {
+    server 127.0.0.1:{{LOCAL_PORT}};
+}
+
+upstream dynastio_ws_backend {
+    server 127.0.0.1:{{WS_UPSTREAM_PORT}};
+}
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name {{DOMAIN}};
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/letsencrypt;
+        try_files $uri =404;
+    }
+
+    location = /mods { return 403; }
+    location ^~ /mods/ { return 403; }
+    location = /cmd { return 403; }
+    location ^~ /cmd/ { return 403; }
+
+    location /ws/ {
+        proxy_set_header X-Dynastio-Client-IP $remote_addr;
+        proxy_set_header CF-Connecting-IP "";
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_set_header Host $host;
+        proxy_set_header Origin $http_origin;
+        proxy_set_header Referer "https://dynast.io";
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto http;
+        proxy_read_timeout 24h;
+        proxy_send_timeout 24h;
+        proxy_buffering off;
+        tcp_nodelay on;
+        proxy_pass http://dynastio_ws_backend/ws/;
+    }
+
+    location / {
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_read_timeout 24h;
+        proxy_send_timeout 24h;
+        proxy_buffering off;
+        tcp_nodelay on;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header Origin "";
+        proxy_set_header Referer "https://dynast.io";
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto http;
+        proxy_pass http://dynastio_backend/;
+    }
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name {{DOMAIN}};
+
+    ssl_certificate /etc/letsencrypt/live/{{DOMAIN}}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/{{DOMAIN}}/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:SSL:10m;
+    ssl_session_timeout 1d;
+
+    location = /mods { return 403; }
+    location ^~ /mods/ { return 403; }
+    location = /cmd { return 403; }
+    location ^~ /cmd/ { return 403; }
+
+    location /ws/ {
+        proxy_set_header X-Dynastio-Client-IP $remote_addr;
+        proxy_set_header CF-Connecting-IP "";
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_set_header Host $host;
+        proxy_set_header Origin $http_origin;
+        proxy_set_header Referer "https://dynast.io";
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_read_timeout 24h;
+        proxy_send_timeout 24h;
+        proxy_buffering off;
+        tcp_nodelay on;
+        proxy_pass http://dynastio_ws_backend/ws/;
+    }
+
+    location / {
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_read_timeout 24h;
+        proxy_send_timeout 24h;
+        proxy_buffering off;
+        tcp_nodelay on;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header Origin "";
+        proxy_set_header Referer "https://dynast.io";
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_pass http://dynastio_backend/;
+    }
+}

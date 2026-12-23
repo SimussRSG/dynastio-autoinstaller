@@ -1,0 +1,188 @@
+#!/usr/bin/env bash
+# dynctl — Dynast.io Ecosystem CLI Auto-Installer & Node Manager
+set -euo pipefail
+
+# Resolve symlink to find repository root
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "${SOURCE}" ]; do
+  DIR="$(cd -P "$(dirname "${SOURCE}")" && pwd)"
+  SOURCE="$(readlink "${SOURCE}")"
+  [[ "${SOURCE}" != /* ]] && SOURCE="${DIR}/${SOURCE}"
+done
+SCRIPT_DIR="$(cd -P "$(dirname "${SOURCE}")" && pwd)"
+export DYNCTL_HOME="$(cd -P "${SCRIPT_DIR}/.." && pwd)"
+
+# shellcheck source=../lib/common.sh
+source "${DYNCTL_HOME}/lib/common.sh"
+# shellcheck source=../lib/01-base.sh
+source "${DYNCTL_HOME}/lib/01-base.sh"
+# shellcheck source=../lib/02-server.sh
+source "${DYNCTL_HOME}/lib/02-server.sh"
+# shellcheck source=../lib/03-status.sh
+source "${DYNCTL_HOME}/lib/03-status.sh"
+# shellcheck source=../lib/04-modules.sh
+source "${DYNCTL_HOME}/lib/04-modules.sh"
+
+usage() {
+  cat <<'EOF'
+dynctl — Dynast.io VPS Auto-Installer & Ecosystem CLI
+
+USAGE:
+  dynctl [global-flags] <command> [subcommand] [args...]
+
+COMMANDS:
+  base install                 Prepare Ubuntu VPS (Docker, Swap, UFW, Fail2ban, Nginx, Certbot, gh)
+  server install               Deploy Dynast.io server + Let's Encrypt TLS + hardened Nginx
+  server start|stop|restart    Control Dynast.io Docker container
+  server logs [N]              Show last N lines of dynastio.log (default 50)
+  server nginx [DOMAIN]        Re-render & reload Nginx config
+  server tls [DOMAIN]          Issue Let's Encrypt TLS certificate
+  status                       Show full node status (use --json for GUI/automation)
+  verify                       Run 12-point health & security check (exit 0=OK, 1=FAIL)
+  module list                  List ecosystem plugin slots & statuses
+  module <action> <id> [args]  Run module action: status | install | update | remove
+  self-update                  Pull latest dynctl from GitHub
+  version                      Show dynctl version
+  help                         Show this help
+
+GLOBAL FLAGS:
+  --config <path>              Load variables from env file (e.g. /etc/dynastio/install.env)
+  --json                       Machine-readable JSON output (for GUI over SSH)
+  -y, --yes, --non-interactive Do not prompt interactively
+  --domain <host>              Override DOMAIN (ssl_host)
+  --ip <ipv4>                  Override PUBLIC_IP
+  --label <name>               Override SERVER_LABEL
+  --uid <uid>                  Override OWNER_UID
+  --pin <pin>                  Override PIN_CODE
+  --max-players <N>            Override MAX_PLAYERS
+
+EXAMPLES:
+  dynctl status --json
+  dynctl verify --json
+  dynctl --config /etc/dynastio/install.env --yes base install
+  dynctl --config /etc/dynastio/install.env --yes server install
+  dynctl module list --json
+  dynctl module install backup
+EOF
+}
+
+cmd_self_update() {
+  require_root
+  if [ ! -d "${DYNCTL_HOME}/.git" ]; then
+    die "dynctl directory ${DYNCTL_HOME} is not a git repository."
+  fi
+  log_info "Updating dynctl in ${DYNCTL_HOME}..."
+  git -C "${DYNCTL_HOME}" pull --ff-only
+  chmod +x "${DYNCTL_HOME}/bin/dynctl" "${DYNCTL_HOME}/install.sh" "${DYNCTL_HOME}"/lib/*.sh "${DYNCTL_HOME}"/modules/*.sh
+  log_ok "dynctl updated to $(git -C "${DYNCTL_HOME}" rev-parse --short HEAD)"
+}
+
+CONFIG_FILE=""
+POSITIONAL=()
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --config)
+      CONFIG_FILE="${2:-}"
+      shift 2
+      ;;
+    --json)
+      export JSON_MODE=1
+      shift
+      ;;
+    -y|--yes|--non-interactive)
+      export NON_INTERACTIVE=1
+      shift
+      ;;
+    --domain)
+      export DOMAIN="${2:-}"
+      shift 2
+      ;;
+    --ip)
+      export PUBLIC_IP="${2:-}"
+      shift 2
+      ;;
+    --label)
+      export SERVER_LABEL="${2:-}"
+      shift 2
+      ;;
+    --uid)
+      export OWNER_UID="${2:-}"
+      shift 2
+      ;;
+    --pin)
+      export PIN_CODE="${2:-}"
+      shift 2
+      ;;
+    --max-players)
+      export MAX_PLAYERS="${2:-}"
+      shift 2
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    -v|--version)
+      if [ "${JSON_MODE}" = "1" ]; then
+        printf '{"version":"%s"}\n' "${DYNCTL_VERSION}"
+      else
+        printf 'dynctl %s\n' "${DYNCTL_VERSION}"
+      fi
+      exit 0
+      ;;
+    *)
+      POSITIONAL+=("$1")
+      shift
+      ;;
+  esac
+done
+
+# Load default config if present, then explicit --config
+[ -f "/etc/dynastio/install.env" ] && load_env_file "/etc/dynastio/install.env"
+[ -n "${CONFIG_FILE}" ] && load_env_file "${CONFIG_FILE}"
+
+set -- "${POSITIONAL[@]:-}"
+CMD="${1:-help}"
+shift || true
+
+case "${CMD}" in
+  base)
+    SUB="${1:-install}"
+    shift || true
+    case "${SUB}" in
+      install) cmd_base_install "$@" ;;
+      *) die "Unknown base subcommand: ${SUB} (use: install)" ;;
+    esac
+    ;;
+  server)
+    SUB="${1:-}"
+    [ -n "${SUB}" ] || die "Specify server subcommand: install|start|stop|restart|logs|nginx|tls"
+    shift || true
+    cmd_server_action "${SUB}" "$@"
+    ;;
+  status)
+    cmd_status "$@"
+    ;;
+  verify)
+    cmd_verify "$@"
+    ;;
+  module|modules)
+    cmd_module_action "$@"
+    ;;
+  self-update|update)
+    cmd_self_update "$@"
+    ;;
+  version)
+    if [ "${JSON_MODE}" = "1" ]; then
+      printf '{"version":"%s"}\n' "${DYNCTL_VERSION}"
+    else
+      printf 'dynctl %s\n' "${DYNCTL_VERSION}"
+    fi
+    ;;
+  help|"")
+    usage
+    ;;
+  *)
+    die "Unknown command: ${CMD}. Run 'dynctl help' for usage."
+    ;;
+esac

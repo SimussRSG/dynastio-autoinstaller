@@ -1,0 +1,7 @@
+install.env
+*.env
+!install.env.example
+*.log
+*.bak
+.DS_Store
+Thumbs.db

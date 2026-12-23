@@ -22,27 +22,35 @@ source "${DYNCTL_HOME}/lib/02-server.sh"
 source "${DYNCTL_HOME}/lib/03-status.sh"
 # shellcheck source=../lib/04-modules.sh
 source "${DYNCTL_HOME}/lib/04-modules.sh"
+# shellcheck source=../lib/05-config.sh
+source "${DYNCTL_HOME}/lib/05-config.sh"
 
 usage() {
   cat <<'EOF'
 dynctl — Dynast.io VPS Auto-Installer & Ecosystem CLI
 
 USAGE:
+  dynctl                         Interactive menu (in terminal)
   dynctl [global-flags] <command> [subcommand] [args...]
 
 COMMANDS:
+  status                       Full node status (--json for GUI)
+  verify                       12-point health & security check (exit 0=OK, 1=FAIL)
+  capabilities                 Supported API version, commands & modules (--json)
+  node-card                    Ready-to-paste JSON card for GUI Control Center
+  config show                  Show non-secret server settings (--json)
+  config set [flags] [--apply] Update server.json (--label, --max-players, --announcement-time)
   base install                 Prepare Ubuntu VPS (Docker, Swap, UFW, Fail2ban, Nginx, Certbot, gh)
   server install               Deploy Dynast.io server + Let's Encrypt TLS + hardened Nginx
-  server start|stop|restart    Control Dynast.io Docker container
-  server logs [N]              Show last N lines of dynastio.log (default 50)
+  server start|stop|restart    Control Dynast.io Docker container (--json)
+  server logs [N]              Show last N lines of dynastio.log (default 50, --json)
   server nginx [DOMAIN]        Re-render & reload Nginx config
   server tls [DOMAIN]          Issue Let's Encrypt TLS certificate
-  status                       Show full node status (use --json for GUI/automation)
-  verify                       Run 12-point health & security check (exit 0=OK, 1=FAIL)
-  module list                  List ecosystem plugin slots & statuses
+  module list                  List ecosystem plugin slots & statuses (--json)
   module <action> <id> [args]  Run module action: status | install | update | remove
-  self-update                  Pull latest dynctl from GitHub
-  version                      Show dynctl version
+  ssh-key list|add|remove      Manage /root/.ssh/authorized_keys for GUI SSH access
+  self-update                  Pull latest dynctl from GitHub (--json)
+  version                      Show dynctl version (--json)
   help                         Show this help
 
 GLOBAL FLAGS:
@@ -55,14 +63,6 @@ GLOBAL FLAGS:
   --uid <uid>                  Override OWNER_UID
   --pin <pin>                  Override PIN_CODE
   --max-players <N>            Override MAX_PLAYERS
-
-EXAMPLES:
-  dynctl status --json
-  dynctl verify --json
-  dynctl --config /etc/dynastio/install.env --yes base install
-  dynctl --config /etc/dynastio/install.env --yes server install
-  dynctl module list --json
-  dynctl module install backup
 EOF
 }
 
@@ -72,9 +72,54 @@ cmd_self_update() {
     die "dynctl directory ${DYNCTL_HOME} is not a git repository."
   fi
   log_info "Updating dynctl in ${DYNCTL_HOME}..."
-  git -C "${DYNCTL_HOME}" pull --ff-only
+  if [ "${JSON_MODE}" = "1" ]; then
+    git -C "${DYNCTL_HOME}" pull --ff-only >/dev/null 2>&1
+  else
+    git -C "${DYNCTL_HOME}" pull --ff-only
+  fi
   chmod +x "${DYNCTL_HOME}/bin/dynctl" "${DYNCTL_HOME}/install.sh" "${DYNCTL_HOME}"/lib/*.sh "${DYNCTL_HOME}"/modules/*.sh
-  log_ok "dynctl updated to $(git -C "${DYNCTL_HOME}" rev-parse --short HEAD)"
+  local rev
+  rev="$(git -C "${DYNCTL_HOME}" rev-parse --short HEAD)"
+  if [ "${JSON_MODE}" = "1" ]; then
+    printf '{"ok":true,"action":"self-update","commit":"%s","version":"%s"}\n' "${rev}" "${DYNCTL_VERSION}"
+  else
+    log_ok "dynctl updated to ${rev}"
+  fi
+}
+
+cmd_interactive_menu() {
+  while true; do
+    echo ""
+    echo "============================================"
+    echo "  dynctl v${DYNCTL_VERSION} — Dynast.io Node Menu"
+    echo "============================================"
+    echo "  1) Status          (system, TLS, announce)"
+    echo "  2) Verify          (12-point health check)"
+    echo "  3) Server logs     (last 40 lines)"
+    echo "  4) Restart server  (docker restart dynastio)"
+    echo "  5) Hot backup      (data.sqlite + settings)"
+    echo "  6) Config show     (server.json settings)"
+    echo "  7) Node card       (JSON for GUI Center)"
+    echo "  8) Modules list    (ecosystem plugin slots)"
+    echo "  9) Self-update     (git pull from GitHub)"
+    echo "  0) Exit"
+    echo "--------------------------------------------"
+    read -r -p "Select [0-9]: " choice || break
+    echo ""
+    case "${choice}" in
+      1) cmd_status || true ;;
+      2) cmd_verify || true ;;
+      3) cmd_server_action logs 40 || true ;;
+      4) cmd_server_action restart || true ;;
+      5) cmd_module_action install backup || true ;;
+      6) cmd_config_show || true ;;
+      7) cmd_node_card || true ;;
+      8) cmd_module_list || true ;;
+      9) cmd_self_update || true ;;
+      0|q|exit) break ;;
+      *) echo "Unknown option: ${choice}" ;;
+    esac
+  done
 }
 
 CONFIG_FILE=""
@@ -124,9 +169,9 @@ while [ $# -gt 0 ]; do
       ;;
     -v|--version)
       if [ "${JSON_MODE}" = "1" ]; then
-        printf '{"version":"%s"}\n' "${DYNCTL_VERSION}"
+        printf '{"ok":true,"version":"%s","api_version":%s}\n' "${DYNCTL_VERSION}" "${DYNCTL_API_VERSION}"
       else
-        printf 'dynctl %s\n' "${DYNCTL_VERSION}"
+        printf 'dynctl %s (API v%s)\n' "${DYNCTL_VERSION}" "${DYNCTL_API_VERSION}"
       fi
       exit 0
       ;;
@@ -141,7 +186,17 @@ done
 [ -f "/etc/dynastio/install.env" ] && load_env_file "/etc/dynastio/install.env"
 [ -n "${CONFIG_FILE}" ] && load_env_file "${CONFIG_FILE}"
 
-set -- "${POSITIONAL[@]:-}"
+# If no command given: open interactive menu in TTY, or print help otherwise
+if [ "${#POSITIONAL[@]}" -eq 0 ]; then
+  if [ "${JSON_MODE}" = "0" ] && [ "${NON_INTERACTIVE}" = "0" ] && [ -t 0 ] && [ -t 1 ]; then
+    cmd_interactive_menu
+  else
+    usage
+  fi
+  exit 0
+fi
+
+set -- "${POSITIONAL[@]}"
 CMD="${1:-help}"
 shift || true
 
@@ -150,7 +205,12 @@ case "${CMD}" in
     SUB="${1:-install}"
     shift || true
     case "${SUB}" in
-      install) cmd_base_install "$@" ;;
+      install)
+        cmd_base_install "$@"
+        if [ "${JSON_MODE}" = "1" ]; then
+          printf '{"ok":true,"action":"base-install"}\n'
+        fi
+        ;;
       *) die "Unknown base subcommand: ${SUB} (use: install)" ;;
     esac
     ;;
@@ -166,6 +226,18 @@ case "${CMD}" in
   verify)
     cmd_verify "$@"
     ;;
+  capabilities)
+    cmd_capabilities "$@"
+    ;;
+  node-card)
+    cmd_node_card "$@"
+    ;;
+  config)
+    cmd_config_action "$@"
+    ;;
+  ssh-key)
+    cmd_ssh_key_action "$@"
+    ;;
   module|modules)
     cmd_module_action "$@"
     ;;
@@ -174,9 +246,9 @@ case "${CMD}" in
     ;;
   version)
     if [ "${JSON_MODE}" = "1" ]; then
-      printf '{"version":"%s"}\n' "${DYNCTL_VERSION}"
+      printf '{"ok":true,"version":"%s","api_version":%s}\n' "${DYNCTL_VERSION}" "${DYNCTL_API_VERSION}"
     else
-      printf 'dynctl %s\n' "${DYNCTL_VERSION}"
+      printf 'dynctl %s (API v%s)\n' "${DYNCTL_VERSION}" "${DYNCTL_API_VERSION}"
     fi
     ;;
   help|"")

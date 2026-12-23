@@ -198,13 +198,53 @@ cmd_server_action() {
   local action="$1"
   shift || true
   case "${action}" in
-    install) cmd_server_install "$@" ;;
-    nginx)   cmd_server_configure_nginx "$@" ;;
-    tls)     cmd_server_issue_tls "$@" ;;
-    start)   docker start dynastio >/dev/null && log_ok "dynastio started" ;;
-    stop)    docker stop dynastio >/dev/null && log_ok "dynastio stopped" ;;
-    restart) docker restart dynastio >/dev/null && log_ok "dynastio restarted" ;;
-    logs)    tail -n "${1:-50}" "${DYNASTIO_DATA}/logs/dynastio.log" ;;
-    *)       die "Unknown server action: ${action} (use: install|start|stop|restart|logs|nginx|tls)" ;;
+    install)
+      cmd_server_install "$@"
+      if [ "${JSON_MODE}" = "1" ]; then
+        printf '{"ok":true,"action":"install","domain":%s,"label":%s}\n' "$(json_escape "${DOMAIN:-}")" "$(json_escape "${SERVER_LABEL:-}")"
+      fi
+      ;;
+    nginx)
+      cmd_server_configure_nginx "$@"
+      if [ "${JSON_MODE}" = "1" ]; then
+        printf '{"ok":true,"action":"nginx","domain":%s}\n' "$(json_escape "${1:-${DOMAIN:-}}")"
+      fi
+      ;;
+    tls)
+      cmd_server_issue_tls "$@"
+      if [ "${JSON_MODE}" = "1" ]; then
+        printf '{"ok":true,"action":"tls","domain":%s}\n' "$(json_escape "${1:-${DOMAIN:-}}")"
+      fi
+      ;;
+    start|stop|restart)
+      require_root
+      docker "${action}" dynastio >/dev/null
+      local running="false"
+      [ "$(docker inspect -f '{{.State.Running}}' dynastio 2>/dev/null || echo false)" = "true" ] && running="true"
+      if [ "${JSON_MODE}" = "1" ]; then
+        printf '{"ok":true,"action":"%s","running":%s}\n' "${action}" "${running}"
+      else
+        log_ok "dynastio ${action} (running=${running})"
+      fi
+      ;;
+    logs)
+      local count="${1:-50}"
+      local log_file="${DYNASTIO_DATA}/logs/dynastio.log"
+      [ -f "${log_file}" ] || die "Log file not found: ${log_file}"
+      if [ "${JSON_MODE}" = "1" ]; then
+        python3 - "${log_file}" "${count}" <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(sys.argv[1])
+n = max(1, min(int(sys.argv[2]), 2000))
+lines = p.read_text(encoding="utf-8", errors="replace").splitlines()[-n:]
+print(json.dumps({"ok": True, "file": str(p), "count": len(lines), "lines": lines}, ensure_ascii=False))
+PY
+      else
+        tail -n "${count}" "${log_file}"
+      fi
+      ;;
+    *)
+      die "Unknown server action: ${action} (use: install|start|stop|restart|logs|nginx|tls)"
+      ;;
   esac
 }

@@ -1,51 +1,34 @@
-# dynctl — Dynast.io Ecosystem CLI Auto-Installer
+# dynctl — Dynast.io Ecosystem CLI Auto-Installer (v0.2.0)
 
 Модульный CLI-автоустановщик и менеджер VPS-узлов для экосистемы серверов **Dynast.io**.
-Работает как интерактивно в SSH-консоли, так и в machine-readable режиме (`--json`, `--yes`, `--config`) для управления из отдельного GUI-приложения по SSH.
+Максимально прост и для ручного использования (интерактивное меню по `dynctl`), и для подключения к отдельному **GUI-центру управления по SSH** (единый `--json` контракт на всех командах, карточка подключения `dynctl node-card`, управление SSH-ключами).
 
-## Возможности (v0.1.0)
-- **`base install`** — идемпотентная подготовка Ubuntu VPS: Docker CE, Swap 2 ГБ (`swappiness=10`), таймзона `Europe/Moscow`, UFW (`22/80/443`), Fail2ban, Nginx, Certbot, `gh`, `jq`, `sqlite3`, ротация логов journald и Docker, структура `/opt/stacks`, `/etc/stacks`, `/var/lib/stacks`.
-- **`server install`** — деплой `n0uk/dynast.io-server-private:release`, выпуск Let's Encrypt TLS, генерация защищённого Nginx (`/cmd` и `/mods` закрыты `403`, `tcp_nodelay on`, отдельный WebSocket upstream под будущий proxy), настройка `server.json` (`ip`, `ssl_host`, `label`, `announcement_time: 15`) и `/etc/dynastio/server-api.env` (`0600`).
-- **`status` / `verify`** — полная диагностика узла и 12-точечная проверка здоровья (с поддержкой `--json` для GUI).
-- **`module`** — реестр плагинов (`modules/registry.json`) с рабочим модулем `backup` и зарезервированными слотами под `proxy`, `discord-bot`, `player-stats`, `mods`.
-
-## Установка на VPS
+## Быстрый старт на VPS
 ```bash
 git clone https://github.com/SimussRSG/dynastio-autoinstaller.git /opt/stacks/dynastio-autoinstaller
 sudo bash /opt/stacks/dynastio-autoinstaller/install.sh
 ```
 
-## Использование
+## Использование человеком (в SSH)
+Просто запусти **`dynctl`** без аргументов — откроется интерактивное меню (статус, 12-точечная проверка, логи, рестарт, бэкап, конфиг, карточка для GUI, обновление).
+
+Или напрямую командами:
 ```bash
-# Диагностика и проверка
-dynctl status
-dynctl status --json
-dynctl verify
-dynctl verify --json
-
-# Полная настройка нового VPS по конфигу (без интерактива)
-cp /opt/stacks/dynastio-autoinstaller/install.env.example /etc/dynastio/install.env
-nano /etc/dynastio/install.env
-dynctl --config /etc/dynastio/install.env --yes base install
-dynctl --config /etc/dynastio/install.env --yes server install
-
-# Управление сервером
-dynctl server restart
-dynctl server logs 100
-dynctl server nginx
-
-# Модули
-dynctl module list
-dynctl module list --json
-dynctl module install backup
-
-# Самообновление из GitHub
-dynctl self-update
+dynctl status                                          # Сводка по VPS и серверу
+dynctl verify                                          # 12 проверок здоровья
+dynctl config show                                     # Текущие настройки сервера
+dynctl config set --label "MyServer" --max-players 50 --apply
+dynctl server logs 80                                  # Последние 80 строк лога
+dynctl server restart                                  # Перезапуск контейнера
+dynctl module list                                     # Модули экосистемы
+dynctl module install backup                           # Горячий бэкап SQLite + settings
+dynctl node-card                                       # JSON-карточка для вставки в GUI-центр
+dynctl self-update                                     # Обновление dynctl из GitHub
 ```
 
-## Контракт для GUI (SSH + `--json`)
-Все команды диагностики поддерживают флаг `--json`:
-- `dynctl status --json` -> JSON с блоками `system`, `services`, `server`, `modules`.
-- `dynctl verify --json` -> `{"ok": true|false, "passed": N, "total": 12, "checks": [...]}` (код возврата `0` или `1`).
-- `dynctl module list --json` -> `{"modules": [...]}`.
-- `dynctl module install backup --json` -> `{"ok": true, "module": "backup", "archive": "..."}`.
+## Подключение к GUI-центру (API v1)
+Подробный контракт описан в [docs/GUI-CONTRACT.md](docs/GUI-CONTRACT.md).
+- Каждая команда поддерживает `--json` и возвращает валидный JSON в `stdout` (а ошибки в `{"ok":false,"error":"..."}`).
+- `dynctl capabilities --json` — автообнаружение версии API, команд и модулей.
+- `dynctl node-card --json` — готовая карточка подключения узла.
+- `dynctl ssh-key add "<pubkey>" --json` — привязка SSH-ключа GUI-центра без ручного редактирования `authorized_keys`.

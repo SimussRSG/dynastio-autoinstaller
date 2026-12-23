@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Shared helpers for dynctl (logging, JSON escaping, config loading, root checks)
+# Shared helpers for dynctl (logging, JSON API envelope, config loading, root checks)
 
-DYNCTL_VERSION="0.1.0"
+DYNCTL_VERSION="0.2.0"
+DYNCTL_API_VERSION=1
 STACKS_ROOT="/opt/stacks"
 STACKS_ETC="/etc/stacks"
 STACKS_VAR="/var/lib/stacks"
@@ -32,7 +33,7 @@ log_warn() {
   if [ "${JSON_MODE}" = "1" ]; then
     printf '[WARN] %s\n' "$*" >&2
   else
-    printf '\033[1;33m[WARN]\033[0m %s\n' "$*" >&2
+    printf '\033[1;33m[WARN]\033[0m %s\n' "$*"
   fi
 }
 
@@ -44,8 +45,20 @@ log_err() {
   fi
 }
 
+json_escape() {
+  python3 -c 'import json, sys; print(json.dumps(sys.argv[1], ensure_ascii=False), end="")' "$1"
+}
+
 die() {
-  log_err "$*"
+  local msg="$*"
+  if [ "${JSON_MODE}" = "1" ]; then
+    python3 - "${msg}" <<'PY'
+import json, sys
+print(json.dumps({"ok": False, "error": sys.argv[1]}, ensure_ascii=False))
+PY
+  else
+    log_err "${msg}"
+  fi
   exit 1
 }
 
@@ -72,10 +85,6 @@ detect_public_ipv4() {
     ip="$(curl -4 -fsS --max-time 5 https://api.ipify.org 2>/dev/null || true)"
   fi
   printf '%s' "${ip}"
-}
-
-json_escape() {
-  python3 -c 'import json, sys; print(json.dumps(sys.argv[1]), end="")' "$1"
 }
 
 render_template() {

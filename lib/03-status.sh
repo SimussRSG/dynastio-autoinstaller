@@ -2,11 +2,13 @@
 # Module: status & verify — human and machine-readable (--json) diagnostics for GUI/CLI
 
 cmd_status() {
-  python3 - "${DYNCTL_HOME}" "${JSON_MODE}" <<'PY'
+  python3 - "${DYNCTL_HOME}" "${JSON_MODE}" "${DYNCTL_VERSION}" "${DYNCTL_API_VERSION}" <<'PY'
 import json, os, pathlib, shutil, socket, subprocess, sys, urllib.error, urllib.request
 
 home = pathlib.Path(sys.argv[1])
 json_mode = sys.argv[2] == "1"
+dynctl_version = sys.argv[3]
+api_version = int(sys.argv[4])
 
 def run(cmd):
     try:
@@ -122,7 +124,9 @@ _, ufw_out = run(["bash", "-c", "ufw status | head -n 1"])
 ufw_active = "active" in ufw_out.lower()
 
 result = {
-    "dynctl_version": "0.1.0",
+    "ok": True,
+    "dynctl_version": dynctl_version,
+    "api_version": api_version,
     "hostname": socket.gethostname(),
     "system": {
         "timezone": tz,

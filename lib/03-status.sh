@@ -178,13 +178,16 @@ PY
 
 cmd_verify() {
   python3 - "${DYNCTL_HOME}" "${JSON_MODE}" <<'PY'
-import json, subprocess, sys
+import json, os, subprocess, sys
 
 home = sys.argv[1]
 json_mode = sys.argv[2] == "1"
+env = dict(os.environ)
+env["JSON_MODE"] = "1"
+env["DYNCTL_HOME"] = home
 p = subprocess.run(
-    ["bash", "-c", f'JSON_MODE=1 DYNCTL_HOME="{home}" source "{home}/lib/common.sh"; source "{home}/lib/03-status.sh"; cmd_status'],
-    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=20,
+    ["bash", "-c", f'source "{home}/lib/common.sh"; source "{home}/lib/03-status.sh"; cmd_status'],
+    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=20, env=env,
 )
 if p.returncode != 0:
     print(p.stderr, file=sys.stderr)

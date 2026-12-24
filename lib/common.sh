@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Shared helpers for dynctl (logging, JSON API envelope, config loading, root checks, license verification)
 
-DYNCTL_VERSION="0.3.0"
+DYNCTL_VERSION="0.3.1"
 DYNCTL_API_VERSION=1
 STACKS_ROOT="${STACKS_ROOT:-/opt/stacks}"
 STACKS_ETC="${STACKS_ETC:-/etc/stacks}"

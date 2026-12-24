@@ -80,9 +80,10 @@ test('all shell scripts and bin/dynctl pass bash -n syntax check', { skip: !BASH
   }
 });
 
-test('lib/common.sh defines DYNCTL_VERSION="0.3.0" and verify_pro_license()', () => {
+test('lib/common.sh defines DYNCTL_VERSION matching package.json and verify_pro_license()', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   const common = fs.readFileSync(path.join(ROOT, 'lib', 'common.sh'), 'utf8');
-  assert.match(common, /^DYNCTL_VERSION="0\.3\.0"$/m);
+  assert.match(common, new RegExp(`^DYNCTL_VERSION="${pkg.version.replace(/\./g, '\\.')}"$`, 'm'));
   assert.match(common, /^verify_pro_license\(\)/m);
   assert.match(common, /\/api\/v1\/licenses\/verify/);
 });
@@ -142,11 +143,12 @@ test('dynctl CLI version, help, capabilities, module list & status work via bash
   };
 
   try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
     // version --json
     const verOut = execFileSync(BASH_BIN, [dynctlPath, 'version', '--json'], { encoding: 'utf8', env });
     const verJson = JSON.parse(verOut);
     assert.equal(verJson.ok, true);
-    assert.equal(verJson.version, '0.3.0');
+    assert.equal(verJson.version, pkg.version);
     assert.equal(verJson.api_version, 1);
 
     // help
@@ -158,7 +160,7 @@ test('dynctl CLI version, help, capabilities, module list & status work via bash
     const capOut = execFileSync(BASH_BIN, [dynctlPath, 'capabilities', '--json'], { encoding: 'utf8', env });
     const capJson = JSON.parse(capOut);
     assert.equal(capJson.ok, true);
-    assert.equal(capJson.dynctl_version, '0.3.0');
+    assert.equal(capJson.dynctl_version, pkg.version);
     assert.equal(capJson.modules.length, EXPECTED_MODULES.length);
 
     // module list --json

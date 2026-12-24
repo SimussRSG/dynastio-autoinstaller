@@ -2,6 +2,11 @@
 
 Все заметные изменения в **dynastio-autoinstaller** (`dynctl`) фиксируются в этом файле.
 
+## [0.3.1] — 2026-12-24
+
+### Улучшено
+- **Полная копия сервера (`modules/backup.sh`):** теперь `dynctl module install backup` сохраняет не только `data.sqlite` и `settings`, но и `maps/`, `mods/`, `resource-packs/`, `badges.json`, `text_for_proxy.json`, все `.env` из `/etc/dynastio/` и `/etc/stacks/`, а также конфиг Nginx (`/etc/nginx/conf.d/dynastio.conf`).
+
 ## [0.3.0] — 2026-12-23
 
 ### Добавлено

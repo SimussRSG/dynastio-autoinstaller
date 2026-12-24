@@ -1,6 +1,6 @@
 {
   "name": "dynastio-autoinstaller",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "type": "module",
   "description": "Dynast.io Ecosystem CLI Auto-Installer & Node Manager (dynctl)",

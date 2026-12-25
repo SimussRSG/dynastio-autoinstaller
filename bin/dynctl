@@ -151,7 +151,7 @@ while [ $# -gt 0 ]; do
       export SERVER_LABEL="${2:-}"
       shift 2
       ;;
-    --uid)
+    --uid|--owner-uid)
       export OWNER_UID="${2:-}"
       shift 2
       ;;

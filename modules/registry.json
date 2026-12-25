@@ -22,6 +22,16 @@
       "status": "available"
     },
     {
+      "id": "global-chat",
+      "name": "Global Chat (Game <-> Discord)",
+      "edition": "free",
+      "version": "1.0.0",
+      "repo": "SimussRSG/dynastio-mods-free",
+      "description": "Two-way in-game global chat and Discord bridge with anti-flood protection",
+      "dependencies": [],
+      "status": "available"
+    },
+    {
       "id": "mods-free",
       "name": "Server Mods Pack (Free)",
       "edition": "free",

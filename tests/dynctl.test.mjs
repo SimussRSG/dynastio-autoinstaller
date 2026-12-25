@@ -52,6 +52,7 @@ function collectShellFiles() {
 const EXPECTED_MODULES = [
   { id: 'backup', edition: 'free', repo: 'SimussRSG/dynastio-autoinstaller' },
   { id: 'license-api', edition: 'free', repo: 'SimussRSG/dynastio-license-api' },
+  { id: 'global-chat', edition: 'free', repo: 'SimussRSG/dynastio-mods-free' },
   { id: 'mods-free', edition: 'free', repo: 'SimussRSG/dynastio-mods-free' },
   { id: 'mods-pro', edition: 'premium', repo: 'SimussRSG/dynastio-mods-pro' },
   { id: 'player-stats', edition: 'free', repo: 'SimussRSG/dynastio-player-stats' },

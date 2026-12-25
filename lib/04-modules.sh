@@ -1,6 +1,57 @@
 #!/usr/bin/env bash
 # Module: plugin-slots — declarative registry & lifecycle hooks for ecosystem modules
 
+ensure_nodejs() {
+  if command -v node >/dev/null 2>&1; then
+    local major
+    major="$(node -v 2>/dev/null | sed -E 's/^v([0-9]+).*/\1/' || echo 0)"
+    if [ "${major:-0}" -ge 20 ]; then
+      return 0
+    fi
+  fi
+  log_info "Installing Node.js 22 LTS runtime..."
+  if command -v curl >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
+    if curl -fsSL https://deb.nodesource.com/setup_22.x | bash - >/dev/null 2>&1; then
+      DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nodejs >/dev/null 2>&1 && return 0
+    fi
+    DEBIAN_FRONTEND=noninteractive apt-get update -qq >/dev/null 2>&1 || true
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nodejs npm >/dev/null 2>&1 && return 0
+  fi
+  command -v node >/dev/null 2>&1
+}
+
+setup_node_systemd_service() {
+  local svc_name="$1"
+  local description="$2"
+  local work_dir="$3"
+  local entry_script="$4"
+  local env_file="$5"
+
+  [ -d /etc/systemd/system ] || return 0
+  local node_bin
+  node_bin="$(command -v node || echo /usr/bin/node)"
+  cat > "/etc/systemd/system/${svc_name}.service" <<EOF
+[Unit]
+Description=${description}
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=${work_dir}
+EnvironmentFile=-${env_file}
+ExecStart=${node_bin} ${work_dir}/${entry_script}
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  systemctl daemon-reload >/dev/null 2>&1 || true
+  systemctl enable "${svc_name}.service" >/dev/null 2>&1 || true
+  systemctl restart "${svc_name}.service" >/dev/null 2>&1 || true
+}
+
 cmd_module_list() {
   local py
   py="$(_dynctl_python)" || die "python3 is required to list modules."
@@ -134,20 +185,33 @@ cmd_module_install_generic() {
       bash "${target_dir}/install.sh" || _rollback_module_install "install.sh exited with non-zero status"
     fi
   elif [ -f "${target_dir}/package.json" ]; then
-    command -v npm >/dev/null 2>&1 || _rollback_module_install "npm is required to install Node.js dependencies"
-    log_info "Installing Node.js dependencies in ${target_dir}..."
-    if [ -f "${target_dir}/package-lock.json" ]; then
-      if [ "${JSON_MODE}" = "1" ]; then
-        (cd "${target_dir}" && npm ci --omit=dev) >/dev/null 2>&1 || _rollback_module_install "npm ci --omit=dev failed"
+    ensure_nodejs || _rollback_module_install "failed to install Node.js runtime"
+    local has_deps="0"
+    local py_check
+    py_check="$(_dynctl_python || true)"
+    if [ -n "${py_check}" ]; then
+      has_deps="$("${py_check}" -c 'import json,sys; d=json.load(open(sys.argv[1],encoding="utf-8")).get("dependencies") or {}; print("1" if len(d)>0 else "0")' "${target_dir}/package.json" 2>/dev/null || echo "1")"
+    else
+      has_deps="1"
+    fi
+    if [ "${has_deps}" = "1" ]; then
+      command -v npm >/dev/null 2>&1 || _rollback_module_install "npm is required to install Node.js dependencies"
+      log_info "Installing Node.js dependencies in ${target_dir}..."
+      if [ -f "${target_dir}/package-lock.json" ]; then
+        if [ "${JSON_MODE}" = "1" ]; then
+          (cd "${target_dir}" && npm ci --omit=dev) >/dev/null 2>&1 || _rollback_module_install "npm ci --omit=dev failed"
+        else
+          (cd "${target_dir}" && npm ci --omit=dev) || _rollback_module_install "npm ci --omit=dev failed"
+        fi
       else
-        (cd "${target_dir}" && npm ci --omit=dev) || _rollback_module_install "npm ci --omit=dev failed"
+        if [ "${JSON_MODE}" = "1" ]; then
+          (cd "${target_dir}" && npm install --omit=dev) >/dev/null 2>&1 || _rollback_module_install "npm install --omit=dev failed"
+        else
+          (cd "${target_dir}" && npm install --omit=dev) || _rollback_module_install "npm install --omit=dev failed"
+        fi
       fi
     else
-      if [ "${JSON_MODE}" = "1" ]; then
-        (cd "${target_dir}" && npm install --omit=dev) >/dev/null 2>&1 || _rollback_module_install "npm install --omit=dev failed"
-      else
-        (cd "${target_dir}" && npm install --omit=dev) || _rollback_module_install "npm install --omit=dev failed"
-      fi
+      log_info "Zero-dependency Node.js module '${mod_id}' — skipping npm install."
     fi
   fi
 

@@ -1,11 +1,20 @@
 #!/usr/bin/env bash
-# Module: discord-bot-free — Discord Live Status Bot (Free Edition)
+# Module: discord-bot-free — ATLANTIS Rust Discord Bot (Status, /role, /badge, Global Chat)
 
 MODULE_ID="discord-bot-free"
 MODULE_REPO="SimussRSG/dynastio-discord-bot-free"
 MODULE_EDITION="free"
 
 module_status() {
+  if [ -x /opt/atlantis-rust/atlantis ]; then
+    if [ "${JSON_MODE}" = "1" ]; then
+      printf '{"ok":true,"module":"%s","edition":"%s","installed":true,"status":"installed","engine":"atlantis-rust"}\n' \
+        "${MODULE_ID}" "${MODULE_EDITION}"
+    else
+      log_info "Module '${MODULE_ID}' [${MODULE_EDITION}] — status: installed (ATLANTIS Rust)"
+    fi
+    return 0
+  fi
   cmd_module_status_generic "${MODULE_ID}" "${MODULE_REPO}" "${MODULE_EDITION}"
 }
 
@@ -15,32 +24,27 @@ module_install() {
   cmd_module_install_generic "${MODULE_ID}" "${MODULE_REPO}" "${MODULE_EDITION}" >/dev/null
   export JSON_MODE="${prev_json}"
 
-  mkdir -p /etc/dynastio
-  local env_file="/etc/dynastio/discord-bot-free.env"
-  if [ ! -f "${env_file}" ]; then
-    cat > "${env_file}" <<EOF
-DISCORD_BOT_TOKEN=
-STATUS_CHANNEL_ID=
-SERVER_LABEL=${SERVER_LABEL:-Dynast.io Server}
-SERVER_DOMAIN=${DOMAIN:-}
-POLL_INTERVAL_SEC=30
-DYNCTL_BIN=/usr/local/bin/dynctl
-EOF
-    chmod 600 "${env_file}" || true
+  local installer="${STACKS_ROOT}/${MODULE_ID}/deploy/install-atlantis.sh"
+  if [ -f "${installer}" ]; then
+    chmod +x "${installer}" || true
+    bash "${installer}" >/dev/null || die "ATLANTIS Rust installer failed"
+    systemctl disable --now dynastio-discord-bot-free.service dynastio-global-chat.service >/dev/null 2>&1 || true
+    if [ "${JSON_MODE}" = "1" ]; then
+      printf '{"ok":true,"action":"install","module":"%s","engine":"atlantis-rust","env_file":"/etc/atlantis-rust/atlantis.env"}\n' "${MODULE_ID}"
+    else
+      log_ok "ATLANTIS Rust Discord Bot installed (/etc/atlantis-rust/atlantis.env)."
+    fi
+    return 0
   fi
 
+  mkdir -p /etc/dynastio
+  local env_file="/etc/dynastio/discord-bot-free.env"
   setup_node_systemd_service \
     "dynastio-discord-bot-free" \
     "Dynast.io Discord Status Bot (Free)" \
     "${STACKS_ROOT}/${MODULE_ID}" \
     "src/index.mjs" \
     "${env_file}"
-
-  if [ "${JSON_MODE}" = "1" ]; then
-    printf '{"ok":true,"action":"install","module":"%s","env_file":"%s"}\n' "${MODULE_ID}" "${env_file}"
-  else
-    log_ok "Discord Bot (Free) installed. Configure token in ${env_file} and restart dynastio-discord-bot-free."
-  fi
 }
 
 module_update() {
@@ -48,8 +52,9 @@ module_update() {
 }
 
 module_remove() {
-  systemctl disable --now dynastio-discord-bot-free.service >/dev/null 2>&1 || true
-  rm -f /etc/systemd/system/dynastio-discord-bot-free.service
+  systemctl disable --now atlantis-rust.service atlantis-role.service atlantis-badges.service dynastio-discord-bot-free.service >/dev/null 2>&1 || true
+  rm -f /etc/systemd/system/atlantis-rust.service /etc/systemd/system/atlantis-role.service /etc/systemd/system/atlantis-badges.service /etc/systemd/system/dynastio-discord-bot-free.service
   systemctl daemon-reload >/dev/null 2>&1 || true
+  rm -rf /opt/atlantis-rust
   cmd_module_remove_generic "${MODULE_ID}"
 }

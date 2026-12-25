@@ -112,7 +112,7 @@ cmd_server_install() {
 
   log_info "Updating server.json and /etc/dynastio/server-api.env..."
   python3 - "${domain}" "${public_ip}" "${label}" "${owner_uid}" "${pin_code}" "${max_players}" "${announce_time}" "${local_port}" <<'PY'
-import json, pathlib, secrets, sys
+import json, pathlib, secrets, shlex, sys
 
 domain, public_ip, label, owner_uid, pin_code, max_players, announce_time, local_port = sys.argv[1:9]
 env_path = pathlib.Path("/etc/dynastio/server-api.env")
@@ -121,23 +121,24 @@ auth_secret = ""
 if env_path.is_file():
     for line in env_path.read_text(encoding="utf-8").splitlines():
         if line.startswith("DYNASTIO_WEB_PASSWORD="):
-            web_pass = line.split("=", 1)[1].strip()
+            web_pass = line.split("=", 1)[1].strip().strip("'\"")
         elif line.startswith("DYNASTIO_AUTH_SECRET="):
-            auth_secret = line.split("=", 1)[1].strip()
+            auth_secret = line.split("=", 1)[1].strip().strip("'\"")
 if not web_pass:
     web_pass = secrets.token_hex(24)
 if not auth_secret:
     auth_secret = secrets.token_hex(24)
 
+q = shlex.quote
 env_path.write_text(
-    f"DYNASTIO_API_URL=http://127.0.0.1:{local_port}\n"
-    f"DYNASTIO_IP={public_ip}\n"
-    f"DYNASTIO_SSL_HOST={domain}\n"
-    f"DYNASTIO_LABEL={label}\n"
-    f"DYNASTIO_UID={owner_uid}\n"
-    f"DYNASTIO_PIN_CODE={pin_code}\n"
-    f"DYNASTIO_WEB_PASSWORD={web_pass}\n"
-    f"DYNASTIO_AUTH_SECRET={auth_secret}\n",
+    f"DYNASTIO_API_URL={q(f'http://127.0.0.1:{local_port}')}\n"
+    f"DYNASTIO_IP={q(public_ip)}\n"
+    f"DYNASTIO_SSL_HOST={q(domain)}\n"
+    f"DYNASTIO_LABEL={q(label)}\n"
+    f"DYNASTIO_UID={q(owner_uid)}\n"
+    f"DYNASTIO_PIN_CODE={q(pin_code)}\n"
+    f"DYNASTIO_WEB_PASSWORD={q(web_pass)}\n"
+    f"DYNASTIO_AUTH_SECRET={q(auth_secret)}\n",
     encoding="utf-8",
 )
 env_path.chmod(0o600)

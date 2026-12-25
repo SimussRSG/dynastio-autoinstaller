@@ -2,6 +2,27 @@
 
 Все заметные изменения в **dynastio-autoinstaller** (`dynctl`) фиксируются в этом файле.
 
+## [0.4.0] — 2026-12-25
+
+### Добавлено
+- **Автономный движок самодиагностики и автопочинки (`lib/00-heal.sh`, `dynctl heal`):**
+  - `wait_apt_lock` + `heal_apt` (ожидание/очистка мёртвых блокировок, `dpkg --configure -a`, `apt-get -f install`, сброс кэша списков).
+  - `heal_disk_space` (безопасная очистка кэшей при `< 2 ГБ` на `/`) и `heal_dns` (fallback `1.1.1.1` / `8.8.8.8`).
+  - `heal_env_files` (авто-экранирование небезопасных `.env` через `shlex.quote`).
+  - `heal_ufw` (автоопределение реальных SSH-портов через `sshd -T` / `$SSH_CONNECTION`, чтобы не отрезать SSH!).
+  - `heal_fail2ban` (авто-переключение на `backend = systemd` на Ubuntu 24+/26+).
+  - `heal_docker` (валидация/бэкап `daemon.json`, fallback на `docker.io` если `get.docker.com` не поддерживает новую ОС).
+  - `heal_port_conflicts` (остановка конфликтующих `apache2`/`caddy`/`lighttpd`), `strip_ipv6_if_needed` (автоматическое удаление `listen [::]` если IPv6 отключён), `heal_nginx` (ACME-fallback при отсутствии сертификатов).
+  - `heal_tls` (ожидание DNS, проверка совпадения IP, очистка lock-файлов certbot, fallback `--webroot` → `--standalone`).
+  - `heal_data_sqlite` (автопочинка Docker-бага, когда `data.sqlite` стал папкой), `heal_server_json` (бэкап битого JSON + правильный re-seed `settings/.` без вложенных папок), `find_free_local_port` (автосмена порта при занятом `8080`).
+  - `heal_from_log` — универсальный анализатор неизвестных ошибок с автозапуском подходящих процедур восстановления.
+
+### Исправлено
+- `load_env_file` безопасно читает `.env` даже с неэкранированными пробелами (`Simuss Server`).
+- `install.sh` и `dynctl self-update` автоматически восстанавливают повреждённый/изменённый git-репозиторий.
+- `01-base.sh`: fallback для swap (`fallocate` → `dd` → мягкое предупреждение на OpenVZ/LXC), опциональный `gh`.
+- `03-status.sh`: читает реальный порт из `/etc/dynastio/server-api.env` вместо жёсткого `8080`.
+
 ## [0.3.1] — 2026-12-24
 
 ### Улучшено

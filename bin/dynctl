@@ -14,6 +14,8 @@ export DYNCTL_HOME="$(cd -P "${SCRIPT_DIR}/.." && pwd)"
 
 # shellcheck source=../lib/common.sh
 source "${DYNCTL_HOME}/lib/common.sh"
+# shellcheck source=../lib/00-heal.sh
+source "${DYNCTL_HOME}/lib/00-heal.sh"
 # shellcheck source=../lib/01-base.sh
 source "${DYNCTL_HOME}/lib/01-base.sh"
 # shellcheck source=../lib/02-server.sh
@@ -36,6 +38,7 @@ USAGE:
 COMMANDS:
   status                       Full node status (--json for GUI)
   verify                       12-point health & security check (exit 0=OK, 1=FAIL)
+  heal [target] [--log-file f] Autonomous self-diagnostics & auto-repair (all|base|server|nginx|tls|docker|apt|env|verify|auto)
   capabilities                 Supported API version, commands & modules (--json)
   node-card                    Ready-to-paste JSON card for GUI Control Center
   config show                  Show non-secret server settings (--json)
@@ -72,10 +75,10 @@ cmd_self_update() {
     die "dynctl directory ${DYNCTL_HOME} is not a git repository."
   fi
   log_info "Updating dynctl in ${DYNCTL_HOME}..."
-  if [ "${JSON_MODE}" = "1" ]; then
-    git -C "${DYNCTL_HOME}" pull --ff-only >/dev/null 2>&1
-  else
-    git -C "${DYNCTL_HOME}" pull --ff-only
+  if ! git -C "${DYNCTL_HOME}" pull --ff-only >/dev/null 2>&1; then
+    log_warn "git pull --ff-only failed — resetting repo cleanly to origin/main..."
+    git -C "${DYNCTL_HOME}" fetch origin main >/dev/null 2>&1 || true
+    git -C "${DYNCTL_HOME}" reset --hard origin/main >/dev/null 2>&1 || true
   fi
   chmod +x "${DYNCTL_HOME}/bin/dynctl" "${DYNCTL_HOME}/install.sh" "${DYNCTL_HOME}"/lib/*.sh "${DYNCTL_HOME}"/modules/*.sh
   local rev
@@ -225,6 +228,9 @@ case "${CMD}" in
     ;;
   verify)
     cmd_verify "$@"
+    ;;
+  heal|repair)
+    cmd_heal "$@"
     ;;
   capabilities)
     cmd_capabilities "$@"

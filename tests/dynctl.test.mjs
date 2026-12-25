@@ -133,6 +133,29 @@ test('every registry module has modules/<id>.sh with 4 lifecycle functions and p
   }
 });
 
+test('load_env_file safely parses unquoted values with spaces and heal helpers exist', { skip: !BASH_BIN }, () => {
+  const healPath = path.join(ROOT, 'lib', '00-heal.sh');
+  assert.equal(fs.existsSync(healPath), true, 'lib/00-heal.sh must exist');
+  const healSrc = fs.readFileSync(healPath, 'utf8');
+  for (const fn of ['wait_apt_lock', 'heal_apt', 'heal_env_files', 'heal_ufw', 'heal_fail2ban', 'heal_docker', 'heal_nginx', 'heal_tls', 'heal_data_sqlite', 'heal_server_json', 'heal_from_log', 'cmd_heal']) {
+    assert.match(healSrc, new RegExp(`^${fn}\\(\\)`, 'm'), `lib/00-heal.sh must define ${fn}()`);
+  }
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dynctl-env-'));
+  const badEnv = path.join(tmpDir, 'server-api.env');
+  fs.writeFileSync(badEnv, 'DYNASTIO_LABEL=Simuss Server\nDYNASTIO_PIN_CODE=364-624-976\n', 'utf8');
+  try {
+    const out = execFileSync(
+      BASH_BIN,
+      ['-c', `source "${toBashPath(path.join(ROOT, 'lib', 'common.sh'))}"; load_env_file "${toBashPath(badEnv)}"; printf '%s|%s' "$DYNASTIO_LABEL" "$DYNASTIO_PIN_CODE"`],
+      { encoding: 'utf8' }
+    );
+    assert.equal(out, 'Simuss Server|364-624-976');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
 test('dynctl CLI version, help, capabilities, module list & status work via bash', { skip: !BASH_BIN }, () => {
   const dynctlPath = path.join(ROOT, 'bin', 'dynctl');
   const tmpState = fs.mkdtempSync(path.join(os.tmpdir(), 'dynctl-state-'));

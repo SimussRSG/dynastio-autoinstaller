@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Shared helpers for dynctl (logging, JSON API envelope, config loading, root checks, license verification)
 
-DYNCTL_VERSION="0.3.1"
+DYNCTL_VERSION="0.4.0"
 DYNCTL_API_VERSION=1
 STACKS_ROOT="${STACKS_ROOT:-/opt/stacks}"
 STACKS_ETC="${STACKS_ETC:-/etc/stacks}"
@@ -87,7 +87,32 @@ require_root() {
 
 load_env_file() {
   local env_file="$1"
-  if [ -n "${env_file}" ] && [ -f "${env_file}" ]; then
+  [ -n "${env_file}" ] && [ -f "${env_file}" ] || return 0
+  # Parse via Python so unquoted values with spaces (e.g. "Simuss Server") never execute as commands
+  # and never trigger bash injection. Fall back to shell source only if python is missing.
+  local py
+  if py="$(_dynctl_python)"; then
+    local exports=""
+    exports="$("${py}" - "${env_file}" <<'PY'
+import pathlib, shlex, sys
+for line in pathlib.Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace").splitlines():
+    s = line.strip()
+    if not s or s.startswith("#") or "=" not in line:
+        continue
+    k, v = line.split("=", 1)
+    key = k.strip()
+    if key.startswith("export "):
+        key = key[7:].strip()
+    if not key or not (key[0].isalpha() or key[0] == "_") or not key.replace("_", "").isalnum():
+        continue
+    val = v.strip()
+    if len(val) >= 2 and val[0] == val[-1] and val[0] in ("'", '"'):
+        val = val[1:-1]
+    print(f"export {key}={shlex.quote(val)}")
+PY
+    )"
+    [ -n "${exports}" ] && eval "${exports}"
+  else
     set -a
     # shellcheck disable=SC1090
     source "${env_file}"

@@ -47,6 +47,22 @@ domain = ""
 label = ""
 public_ip = ""
 local_port = 8080
+env_api = pathlib.Path("/etc/dynastio/server-api.env")
+if env_api.is_file():
+    try:
+        for line in env_api.read_text(encoding="utf-8", errors="replace").splitlines():
+            if line.startswith("DYNASTIO_LOCAL_PORT="):
+                val = line.split("=", 1)[1].strip().strip("'\"")
+                if val.isdigit():
+                    local_port = int(val)
+            elif line.startswith("DYNASTIO_API_URL="):
+                val = line.split("=", 1)[1].strip().strip("'\"").rstrip("/")
+                if ":" in val:
+                    tail = val.rsplit(":", 1)[-1]
+                    if tail.isdigit():
+                        local_port = int(tail)
+    except Exception:
+        pass
 srv_json = pathlib.Path("/root/dyn_private/settings/server.json")
 if srv_json.is_file():
     try:

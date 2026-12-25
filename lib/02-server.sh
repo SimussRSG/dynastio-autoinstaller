@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-# Module: server — Dynast.io private server + Let's Encrypt TLS + hardened Nginx
+# Module: server — Self-healing Dynast.io private server + Let's Encrypt TLS + hardened Nginx
 
 cmd_server_configure_nginx() {
   require_root
   local domain="${1:-${DOMAIN:-}}"
   local local_port="${DYNASTIO_LOCAL_PORT:-8080}"
-  local ws_port="${DYNASTIO_WS_UPSTREAM_PORT:-8080}"
+  local ws_port="${DYNASTIO_WS_UPSTREAM_PORT:-${local_port}}"
   [ -n "${domain}" ] || die "DOMAIN is required"
 
-  rm -f /etc/nginx/sites-enabled/default
+  heal_port_conflicts
+  rm -f /etc/nginx/sites-enabled/default /etc/nginx/conf.d/default.conf 2>/dev/null || true
   render_template \
     "${DYNCTL_HOME}/templates/nginx-dynastio.conf.tmpl" \
     /etc/nginx/conf.d/dynastio.conf \
@@ -16,7 +17,16 @@ cmd_server_configure_nginx() {
     "LOCAL_PORT=${local_port}" \
     "WS_UPSTREAM_PORT=${ws_port}"
 
-  nginx -t && systemctl reload nginx
+  strip_ipv6_if_needed /etc/nginx/conf.d/dynastio.conf
+  if ! nginx -t >/dev/null 2>&1; then
+    heal_nginx "${domain}"
+  else
+    if systemctl is-active --quiet nginx; then
+      systemctl reload nginx || systemctl restart nginx
+    else
+      systemctl enable --now nginx
+    fi
+  fi
   log_ok "Nginx configured for ${domain} (HTTP=${local_port}, WS=${ws_port})"
 }
 
@@ -25,41 +35,7 @@ cmd_server_issue_tls() {
   local domain="${1:-${DOMAIN:-}}"
   [ -n "${domain}" ] || die "DOMAIN is required"
 
-  if [ -f "/etc/letsencrypt/live/${domain}/fullchain.pem" ]; then
-    log_ok "TLS certificate already exists for ${domain}"
-    return 0
-  fi
-
-  log_info "Checking DNS resolution for ${domain}..."
-  if ! getent hosts "${domain}" >/dev/null 2>&1; then
-    die "DNS record for ${domain} does not resolve yet. Point A/AAAA to this VPS first."
-  fi
-
-  mkdir -p /var/www/letsencrypt
-  rm -f /etc/nginx/sites-enabled/default
-  cat > /etc/nginx/conf.d/dynastio.conf <<EOF
-server {
-    listen 80;
-    listen [::]:80;
-    server_name ${domain};
-
-    location ^~ /.well-known/acme-challenge/ {
-        root /var/www/letsencrypt;
-        try_files \$uri =404;
-    }
-
-    location / {
-        return 200 "ACME ready\n";
-    }
-}
-EOF
-  nginx -t && systemctl reload nginx
-
-  log_info "Requesting Let's Encrypt certificate for ${domain}..."
-  certbot certonly --webroot -w /var/www/letsencrypt \
-    -d "${domain}" \
-    --non-interactive --agree-tos --register-unsafely-without-email
-  log_ok "TLS certificate issued for ${domain}"
+  heal_tls "${domain}" || die "TLS certificate could not be issued for ${domain}. Ensure DNS A record points to $(detect_public_ipv4) and ports 80/443 are open."
 }
 
 cmd_server_install() {
@@ -74,7 +50,11 @@ cmd_server_install() {
   local announce_time="${ANNOUNCEMENT_TIME:-15}"
   local image="${DYNASTIO_IMAGE:-n0uk/dynast.io-server-private:release}"
   local map_name="${DYNASTIO_MAP:-standard}"
-  local local_port="${DYNASTIO_LOCAL_PORT:-8080}"
+  local preferred_port="${DYNASTIO_LOCAL_PORT:-8080}"
+
+  # Repair any broken .env quoting before reading/updating
+  heal_env_files
+  heal_docker || die "Docker daemon is unavailable and self-heal could not start it."
 
   if [ "${NON_INTERACTIVE}" != "1" ]; then
     [ -n "${domain}" ] || read -r -p "SSL Domain (e.g. myserver.duckdns.org): " domain
@@ -92,23 +72,31 @@ cmd_server_install() {
   fi
   [ -n "${public_ip}" ] || die "Could not auto-detect PUBLIC_IP; set PUBLIC_IP explicitly."
 
+  # Pick a conflict-free localhost port for the game container
+  local local_port
+  local_port="$(find_free_local_port "${preferred_port}")"
+  if [ "${local_port}" != "${preferred_port}" ]; then
+    log_warn "Port 127.0.0.1:${preferred_port} is busy — auto-switching Dynast.io backend to ${local_port}."
+  fi
+  export DYNASTIO_LOCAL_PORT="${local_port}"
+  export DYNASTIO_WS_UPSTREAM_PORT="${local_port}"
+
   DOMAIN="${domain}"
   cmd_server_issue_tls "${domain}"
   cmd_server_configure_nginx "${domain}"
 
   log_info "Pulling Docker image ${image}..."
-  docker pull "${image}"
+  if ! retry_cmd 3 4 docker pull "${image}"; then
+    if docker image inspect "${image}" >/dev/null 2>&1; then
+      log_warn "docker pull failed, but local cached image '${image}' exists — continuing with cached image."
+    else
+      die "Failed to pull Docker image '${image}'."
+    fi
+  fi
 
   mkdir -p "${DYNASTIO_DATA}/logs" "${DYNASTIO_DATA}/mods" "${DYNASTIO_DATA}/resource-packs" "${DYNASTIO_ETC}"
-  if [ ! -f "${DYNASTIO_DATA}/settings/server.json" ]; then
-    log_info "Seeding default settings and maps from image..."
-    docker rm -f dynastio_seed >/dev/null 2>&1 || true
-    docker create --name dynastio_seed "${image}" >/dev/null
-    docker cp dynastio_seed:/usr/local/bin/settings "${DYNASTIO_DATA}/settings"
-    docker cp dynastio_seed:/usr/local/bin/maps "${DYNASTIO_DATA}/maps"
-    docker rm -f dynastio_seed >/dev/null
-  fi
-  touch "${DYNASTIO_DATA}/data.sqlite"
+  heal_data_sqlite
+  heal_server_json "${image}"
 
   log_info "Updating server.json and /etc/dynastio/server-api.env..."
   python3 - "${domain}" "${public_ip}" "${label}" "${owner_uid}" "${pin_code}" "${max_players}" "${announce_time}" "${local_port}" <<'PY'
@@ -119,7 +107,7 @@ env_path = pathlib.Path("/etc/dynastio/server-api.env")
 web_pass = ""
 auth_secret = ""
 if env_path.is_file():
-    for line in env_path.read_text(encoding="utf-8").splitlines():
+    for line in env_path.read_text(encoding="utf-8", errors="replace").splitlines():
         if line.startswith("DYNASTIO_WEB_PASSWORD="):
             web_pass = line.split("=", 1)[1].strip().strip("'\"")
         elif line.startswith("DYNASTIO_AUTH_SECRET="):
@@ -132,6 +120,7 @@ if not auth_secret:
 q = shlex.quote
 env_path.write_text(
     f"DYNASTIO_API_URL={q(f'http://127.0.0.1:{local_port}')}\n"
+    f"DYNASTIO_LOCAL_PORT={q(str(local_port))}\n"
     f"DYNASTIO_IP={q(public_ip)}\n"
     f"DYNASTIO_SSL_HOST={q(domain)}\n"
     f"DYNASTIO_LABEL={q(label)}\n"
@@ -164,35 +153,69 @@ PY
 
   load_env_file /etc/dynastio/server-api.env
 
-  log_info "Starting container dynastio on 127.0.0.1:${local_port}..."
-  docker rm -f dynastio >/dev/null 2>&1 || true
-  docker run -d \
-    --name dynastio \
-    --restart unless-stopped \
-    -p "127.0.0.1:${local_port}:80" \
-    -e "DYNASTIO_IP=${public_ip}" \
-    -e "DYNASTIO_PORT=80" \
-    -e "DYNASTIO_PING_PORT=80" \
-    -e "DYNASTIO_SSL_HOST=${domain}" \
-    -e "DYNASTIO_SSL_PORT=443" \
-    -e "DYNASTIO_SSL_PING_PORT=443" \
-    -e "DYNASTIO_LABEL=${label}" \
-    -e "DYNASTIO_UID=${DYNASTIO_UID}" \
-    -e "DYNASTIO_ADMIN=${DYNASTIO_UID}" \
-    -e "DYNASTIO_PIN_CODE=${DYNASTIO_PIN_CODE}" \
-    -e "DYNASTIO_WEB_PASSWORD=${DYNASTIO_WEB_PASSWORD}" \
-    -e "DYNASTIO_CONNECTIONS_LIMIT=${max_players}" \
-    -e "DYNASTIO_MAP=${map_name}" \
-    -v "${DYNASTIO_DATA}/logs:/var/log" \
-    -v "${DYNASTIO_DATA}/data.sqlite:/usr/local/bin/data.sqlite" \
-    -v "${DYNASTIO_DATA}/maps:/usr/local/bin/maps" \
-    -v "${DYNASTIO_DATA}/mods:/usr/local/bin/mods" \
-    -v "${DYNASTIO_DATA}/resource-packs:/usr/local/bin/resource-packs" \
-    -v "${DYNASTIO_DATA}/settings:/usr/local/bin/settings" \
-    "${image}" \
-    /bin/sh -c "/usr/local/bin/dynastio > /var/log/dynastio.log 2>&1" >/dev/null
+  local attempt=1
+  while [ "${attempt}" -le 2 ]; do
+    log_info "Starting container dynastio on 127.0.0.1:${local_port} (attempt ${attempt}/2)..."
+    docker rm -f dynastio >/dev/null 2>&1 || true
+    docker run -d \
+      --name dynastio \
+      --restart unless-stopped \
+      -p "127.0.0.1:${local_port}:80" \
+      -e "DYNASTIO_IP=${public_ip}" \
+      -e "DYNASTIO_PORT=80" \
+      -e "DYNASTIO_PING_PORT=80" \
+      -e "DYNASTIO_SSL_HOST=${domain}" \
+      -e "DYNASTIO_SSL_PORT=443" \
+      -e "DYNASTIO_SSL_PING_PORT=443" \
+      -e "DYNASTIO_LABEL=${label}" \
+      -e "DYNASTIO_UID=${DYNASTIO_UID}" \
+      -e "DYNASTIO_ADMIN=${DYNASTIO_UID}" \
+      -e "DYNASTIO_PIN_CODE=${DYNASTIO_PIN_CODE}" \
+      -e "DYNASTIO_WEB_PASSWORD=${DYNASTIO_WEB_PASSWORD}" \
+      -e "DYNASTIO_CONNECTIONS_LIMIT=${max_players}" \
+      -e "DYNASTIO_MAP=${map_name}" \
+      -v "${DYNASTIO_DATA}/logs:/var/log" \
+      -v "${DYNASTIO_DATA}/data.sqlite:/usr/local/bin/data.sqlite" \
+      -v "${DYNASTIO_DATA}/maps:/usr/local/bin/maps" \
+      -v "${DYNASTIO_DATA}/mods:/usr/local/bin/mods" \
+      -v "${DYNASTIO_DATA}/resource-packs:/usr/local/bin/resource-packs" \
+      -v "${DYNASTIO_DATA}/settings:/usr/local/bin/settings" \
+      "${image}" \
+      /bin/sh -c "/usr/local/bin/dynastio > /var/log/dynastio.log 2>&1" >/dev/null
 
-  log_ok "Dynast.io container started: https://dynast.io/?direct=${domain}:443"
+    # Wait briefly and verify container stayed alive and started listening
+    local wait_s=0
+    local alive=0
+    while [ "${wait_s}" -lt 12 ]; do
+      sleep 2
+      wait_s=$((wait_s + 2))
+      local running
+      running="$(docker inspect -f '{{.State.Running}}' dynastio 2>/dev/null || echo false)"
+      if [ "${running}" != "true" ]; then
+        alive=0
+        break
+      fi
+      alive=1
+      if curl -fsS --max-time 2 "http://127.0.0.1:${local_port}/" >/dev/null 2>&1; then
+        break
+      fi
+    done
+
+    if [ "${alive}" -eq 1 ]; then
+      log_ok "Dynast.io container started: https://dynast.io/?direct=${domain}:443"
+      return 0
+    fi
+
+    log_warn "Container dynastio exited early — running self-heal diagnostics..."
+    heal_from_log "${DYNASTIO_DATA}/logs/dynastio.log" "${domain}"
+    heal_data_sqlite
+    heal_server_json "${image}"
+    attempt=$((attempt + 1))
+  done
+
+  local log_tail
+  log_tail="$(tail -n 10 "${DYNASTIO_DATA}/logs/dynastio.log" 2>/dev/null || docker logs --tail 10 dynastio 2>&1 || true)"
+  die "Container dynastio failed to stay running after self-heal. Last log lines: ${log_tail}"
 }
 
 cmd_server_action() {
@@ -219,7 +242,19 @@ cmd_server_action() {
       ;;
     start|stop|restart)
       require_root
+      if ! docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx 'dynastio'; then
+        if [ "${action}" = "stop" ]; then
+          if [ "${JSON_MODE}" = "1" ]; then
+            printf '{"ok":true,"action":"stop","running":false}\n'
+          else
+            log_ok "dynastio already absent/stopped"
+          fi
+          return 0
+        fi
+        die "Container 'dynastio' does not exist yet. Run 'dynctl server install' first."
+      fi
       docker "${action}" dynastio >/dev/null
+      sleep 1
       local running="false"
       [ "$(docker inspect -f '{{.State.Running}}' dynastio 2>/dev/null || echo false)" = "true" ] && running="true"
       if [ "${JSON_MODE}" = "1" ]; then
@@ -231,7 +266,10 @@ cmd_server_action() {
     logs)
       local count="${1:-50}"
       local log_file="${DYNASTIO_DATA}/logs/dynastio.log"
-      [ -f "${log_file}" ] || die "Log file not found: ${log_file}"
+      if [ ! -f "${log_file}" ]; then
+        docker logs --tail "${count}" dynastio 2>&1 || die "Log file not found: ${log_file}"
+        return 0
+      fi
       if [ "${JSON_MODE}" = "1" ]; then
         python3 - "${log_file}" "${count}" <<'PY'
 import json, pathlib, sys
